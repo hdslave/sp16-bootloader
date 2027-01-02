@@ -24,6 +24,7 @@ SANITIZE="" "$here/../build.sh" host "$out/plain" # as in README.md: the compile
 as_root python3 "$here/test_updates.py" "$out/bootmenu"
 as_root python3 "$here/test_menu.py" "$out/bootmenu"
 python3 "$here/test_wait.py" "$out/bootmenu"
+python3 "$here/test_table.py" "$out/bootmenu"
 python3 "$here/test_image.py"
 if [ "$root" = no ]; then echo "SKIPPED test_session.py: it needs root"
 else as_root python3 "$here/test_session.py" "$out/bootmenu"; fi

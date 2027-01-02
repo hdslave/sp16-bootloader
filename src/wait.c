@@ -20,6 +20,7 @@
  * that very moment does.
  *
  * DriftOS, AGPL-3.0-only. */
+#include "drive.h"
 #include "install/install.h"
 
 #include <errno.h>
@@ -33,7 +34,6 @@
 
 #define FIRST_SECTOR OWN "/first-sector.bin"
 #define MARK "SP16WAIT"
-#define SECTOR 512
 #define UNIT 16    /* sectors: what this FAT32 calls one */
 #define CLUSTER 8  /* units */
 #define STEPS 110  /* clusters in the circle */
@@ -41,10 +41,6 @@
 #define TABLE UNIT /* the sector where the space that is used begins */
 #define SIGNATURE 121 /* the entry where vol_id wants to see "rrAa" */
 #define START_CODE "\xcd\x18\xf4" /* a PC goes on with its next drive (INT 18h) */
-
-static uint32_t get32(const uint8_t* from) { return from[0] | from[1] << 8 | from[2] << 16 | (uint32_t) from[3] << 24; }
-static void put16(uint8_t* to, unsigned value) { to[0] = (uint8_t) value, to[1] = (uint8_t) (value >> 8); }
-static void put32(uint8_t* to, uint32_t value) { put16(to, value & 0xffff), put16(to + 2, value >> 16); }
 
 static int is_empty(const uint8_t* from, size_t size)
 {
@@ -136,7 +132,7 @@ static uint32_t make_wait(uint8_t* first, uint8_t* space, uint32_t start, uint32
 /* ---- the drive ---- */
 /* From and to the drive itself. Through the kernel's memory for the whole drive, the partition's first sector could be
  * written again with what it once was. */
-static int drive_open(const char* path)
+int drive_open(const char* path)
 {
     const int fd = open(path, O_RDWR | O_DIRECT | O_CLOEXEC);
 #ifdef BM_HOST
@@ -145,7 +141,17 @@ static int drive_open(const char* path)
 #endif
     return fd;
 }
-static int drive_read(int fd, void* to, uint32_t sector, uint32_t sectors)
+int drive_size(int fd, uint64_t* bytes)
+{
+    struct stat st;
+    int sector = SECTOR;
+    if (fstat(fd, &st) != 0 || (S_ISBLK(st.st_mode) && (ioctl(fd, BLKSSZGET, &sector) != 0 || ioctl(fd, BLKGETSIZE64, bytes) != 0)))
+        return -1;
+    if (! S_ISBLK(st.st_mode))
+        *bytes = (uint64_t) st.st_size;
+    return sector != SECTOR;
+}
+int drive_read(int fd, void* to, uint32_t sector, uint32_t sectors)
 {
     size_t done = 0;
     while (done < (size_t) sectors * SECTOR)
@@ -158,7 +164,7 @@ static int drive_read(int fd, void* to, uint32_t sector, uint32_t sectors)
     return 0;
 }
 /* 0: it is on the drive. `check`, as large as `from`, gets what the drive says. */
-static int drive_write(int fd, const void* from, uint32_t sector, uint32_t sectors, void* check)
+int drive_write(int fd, const void* from, uint32_t sector, uint32_t sectors, void* check)
 {
     size_t done = 0;
 #ifdef BM_HOST
@@ -187,7 +193,7 @@ static int drive_write(int fd, const void* from, uint32_t sector, uint32_t secto
 
 /* The whole drive of the partition that the stick's folder is on, and where that begins. Only a USB stick's: this launcher
  * can also run from the storage inside the unit. */
-static int find_drive(const char* stick, char* drive, size_t size, uint32_t* start)
+int find_drive(const char* stick, char* drive, size_t size, uint32_t* start)
 {
 #ifdef BM_HOST
     const char *picture = getenv("BM_DISK"), *at = getenv("BM_START");
@@ -268,17 +274,16 @@ static const char* add(const char* stick, int fd, uint32_t mounted, int wanted, 
     void* memory = NULL;
     uint32_t start = 0, count = 0;
     uint64_t bytes = 0;
-    struct stat st;
-    int sector = SECTOR;
     const char* why = NULL;
     *later = 1;
     if (posix_memalign(&memory, 4096, 3 * size + 2 * 4096) != 0)
         return "no memory";
     uint8_t *const first = memory, *const before = first + 4096, *const space = before + 4096, *const there = space + size, *const check = there + size;
     memset(memory, 0, 3 * size + 2 * 4096);
-    if (fstat(fd, &st) != 0 || (S_ISBLK(st.st_mode) && (ioctl(fd, BLKSSZGET, &sector) != 0 || ioctl(fd, BLKGETSIZE64, &bytes) != 0)))
+    const int other = drive_size(fd, &bytes);
+    if (other < 0)
         why = "the stick does not say how large it is";
-    else if (sector != SECTOR)
+    else if (other)
         *later = 0, why = "the stick has other sectors";
     else if (drive_read(fd, first, 0, 1) != 0)
         why = "the stick cannot be read";
@@ -286,7 +291,7 @@ static const char* add(const char* stick, int fd, uint32_t mounted, int wanted, 
         *later = 0;
     else if (mounted != start)
         *later = 0, why = "the stick has another kind of partition table";
-    else if (((uint64_t) start + count) * SECTOR > (S_ISBLK(st.st_mode) ? bytes : (uint64_t) st.st_size))
+    else if (((uint64_t) start + count) * SECTOR > bytes)
         *later = 0, why = "the partition is larger than the stick";
     if (why)
     {

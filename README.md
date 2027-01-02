@@ -42,7 +42,7 @@ The rules for all of it are in sp16plugins' [STICK.md](https://github.com/PimpMy
 
 The launcher's own files are in `data/bootmenu/`: `log.txt` with what happened, `replaced/` with what the last update
 replaced (at the path it had: `replaced/apps/driftos/`), `plugins.txt` with the plug-ins that programs brought,
-`first-sector.bin` ([why](#keep-the-stick-in)), and `update/` while it installs something.
+`first-sector.bin` ([why](#keep-the-stick-in)), `partition-table.bin` ([why](#format-it-with-one-partition)), and `update/` while it installs something.
 
 ### Format it with one partition
 
@@ -51,8 +51,15 @@ and sees only the one that came last, and that can be another one at each start.
 no menu comes up and the unit's own software stays.
 
 A Mac makes a second partition, small and hidden, when it formats a stick with a **GUID Partition Map**. Formatting the stick
-again with a right-click on Windows leaves it there. The menu warns about such a stick, and `data/bootmenu/log.txt` says it
-too. Formatting erases the whole stick, so copy everything off it first.
+again with a right-click on Windows leaves it there.
+
+On an SP-16 the menu offers to fix such a stick, once it has come up. **Fix it** writes a plain partition table, with the one
+partition that has the files. They stay where they are, and the hidden partition goes ([`src/table.c`](src/table.c)). It asks
+once for each stick. To be asked again, delete `data/bootmenu/partition-table.asked`. The old table is kept as
+`data/bootmenu/partition-table.bin`. The menu leaves the stick as it is, and the log says why, when there is a file on the
+hidden partition (the unit may have saved there), when there is more than one partition for files, when the table is damaged,
+and when the partition is not FAT32's kind or ends behind 2 TB. Then, and on a DJS-1000, format it. That erases the whole
+stick, so copy everything off it first.
 
 | | See whether there is one | Format it |
 | --- | --- | --- |
@@ -75,7 +82,7 @@ The partition and its files are not touched, and Windows, macOS and Linux see th
 is saved as `data/bootmenu/first-sector.bin` before it changes. Updates keep the wait, and so does formatting the stick with a
 right-click on Windows. Erasing the whole stick takes it away. Then the first time comes again.
 
-Some sticks cannot have it, and `data/bootmenu/log.txt` says why: one with a GUID Partition Map, more than one partition or
+Some sticks cannot have it, and `data/bootmenu/log.txt` says why: one that keeps its GUID Partition Map, more than one partition or
 no partition table, one where the partition begins right at the start or something else is in front of it, one that a PC
 can start from, and one that does not take the change. The menu then says that at some starts no menu comes up. [Formatting the whole stick](#format-it-with-one-partition)
 helps. Until then: when the unit's own software comes up with the stick in, pull it, wait three seconds and put it back in.

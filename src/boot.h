@@ -146,7 +146,7 @@ int theme_has_news(void); /* one is there that theme_picture() did not have yet 
 
 /* ---- install/: the stick's `updates` folder ---- */
 #define LAUNCHER "driftos"
-#define LAUNCHER_VERSION 5 /* one more with every change to the launcher: an update never puts an older one in its place */
+#define LAUNCHER_VERSION 6 /* one more with every change to the launcher: an update never puts an older one in its place */
 typedef void (*Progress)(const char* what, int permille);
 typedef struct
 {
@@ -159,6 +159,13 @@ void install_samples(const char* stick, int yes, Progress progress, Notes* notes
 
 /* ---- wait.c: what lets the stick stay in at power-on ---- */
 int stick_wait(const char* stick, int wanted); /* 0: this stick cannot have it */
+enum
+{
+    TABLE_FINE, /* or nothing that is done about it here */
+    TABLE_OLD,  /* a Mac's, with a hidden partition: it can get a plain one */
+    TABLE_NEW   /* it has one now */
+};
+int stick_table(const char* stick, int yes); /* `yes`: write it. Before stick_wait() */
 
 /* ---- load.c: the RAM copy, with a start animation (animation/) ---- */
 int load_program(int argc, char** argv);
