@@ -864,6 +864,15 @@ class Load(Case):
                 write(icon, broken)
                 self.assertEqual(self.load(BM_ICON=str(icon)), "copied")
 
+    def test_an_icon_that_is_too_big_is_not_shown(self):
+        """A small file can hold a picture that fills the unit's RAM."""
+        icon = self.folder / "icon.png"
+        for size, shown in ((2048, True), (2049, False)):
+            with self.subTest(size):
+                write(icon, png(RED, size, size))
+                self.assertEqual(self.load(BM_ICON=str(icon)), "copied")
+                self.assertEqual(any(bytes((255, 0, 0)) * 20 in picture for picture in self.pictures()), shown)
+
     def test_a_program_without_room_in_ram_runs_from_the_stick(self):
         self.assertEqual(self.load(to="no/such/folder"), "stick")
         self.assertEqual(self.load(to=""), "stick")
