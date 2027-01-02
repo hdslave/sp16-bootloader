@@ -6,6 +6,7 @@
  *       1: nothing. 6: the stick is gone. 76: POWER is off; the caller switches the unit off.
  *   bootmenu choose --stick DIR --choice FILE ID       the same without a menu
  *   bootmenu list --stick DIR | install --stick DIR    what it finds | only the updates
+ *   bootmenu table [yes] --stick DIR                   table.c: 1: a GUID table that can be a plain one, 2: it is one now
  *   bootmenu wait --stick DIR                          wait.c: as the menu does it. 1: this stick cannot have it
  *   bootmenu load TO FOLDER                            load.c
  *   bootmenu linux DIR FOLDER                           linux.c
@@ -66,6 +67,8 @@ static int message_waits;  /* and something to do about it, so nothing starts by
 static int message_warns;  /* something to do about it another time: the countdown goes on */
 static Notes notes;
 static int no_wait; /* this stick cannot have what lets it stay in at power-on */
+#define TABLE_ASKED LAUNCHER_FOLDER "/partition-table.asked" /* not now: not again on this stick */
+static int is_one_now; /* it had two partitions, and table.c left one */
 static int leaving; /* EXIT_POWER: POWER is off. EXIT_GONE: the stick is gone. The menu ends with it */
 #define EXIT_GONE 6
 static Picture* icons[MAX_PROGRAMS]; /* in the size of a row's */
@@ -342,6 +345,7 @@ static void choose_message(const char* stick, const char* ended)
     char lost[sizeof message] = "";
     int alone, missing, two;
     const int closed = read_only(stick, &two), nothing = ! programs_of_the_stick();
+    two = two && ! is_one_now;
     (void) programs_first(stick, &alone, &missing);
     if (missing)
         snprintf(lost, sizeof lost, "%.60s should start by itself but is not on this stick. %s", settings.start,
@@ -361,51 +365,87 @@ static void choose_message(const char* stick, const char* ended)
         boot_log("the unit has two partitions of the stick in one folder, and sees only the last one");
 }
 
+/* Yes or no, as a whole screen. -1: neither, the menu ends */
+static int ask(const char* question, const char* more, const char* no, const char* yes, const char* hint)
+{
+    int answer = -1, down = -1;
+    InputEvent finger = {IN_TOUCH_DOWN, 0, 0, 0};
+    *working = 0;
+    draw_fill(0, 0, SCREEN_W, SCREEN_H, 0xff101010);
+    draw_text(FONT_TITLE, question, SCREEN_W / 2, 176, 740, 1, TEXT);
+    draw_text(FONT_BODY, more, SCREEN_W / 2, 212, 740, 1, DIM);
+    draw_box(170, 262, 220, 56, 8, 0xff1a1d22), draw_box(410, 262, 220, 56, 8, 0xffe6e8ec);
+    draw_text(FONT_NAME, no, 280, 298, 200, 1, TEXT), draw_text(FONT_NAME, yes, 520, 298, 200, 1, DARK);
+    draw_text(FONT_SMALL, hint, SCREEN_W / 2, 360, 740, 1, DIM);
+    screen_present();
+    while (answer < 0)
+    {
+        InputEvent e[16] = {{IN_TURN, 0, 0, 0}};
+        const int n = next_input(e, 16);
+        for (int i = 0; i < n && answer < 0; i++)
+        {
+            const int on = e[i].y < 262 || e[i].y >= 318 ? -1 : e[i].x >= 170 && e[i].x < 390 ? 0 : e[i].x >= 410 && e[i].x < 630 ? 1 : -1;
+            if (e[i].kind == IN_PUSH || e[i].kind == IN_BACK)
+                answer = e[i].kind == IN_PUSH;
+            else if (e[i].kind == IN_TOUCH_DOWN)
+                down = on, finger = e[i];
+            else if (e[i].kind == IN_TOUCH_UP)
+            {
+                if (down >= 0 && is_tap(&finger, &e[i], on == down))
+                    answer = down;
+                down = -1;
+            }
+        }
+        if (leaving || n < 0)
+            return -1;
+        if (n == 0)
+            usleep(15000);
+    }
+    return answer;
+}
+
 /* Samples only go to the user's own folder when they say so. */
 static void ask_about_samples(const char* stick, const char* ended)
 {
     char line[300];
     Notes more;
-    int answer = -1, down = -1;
-    InputEvent finger = {IN_TOUCH_DOWN, 0, 0, 0};
     while (*notes.samples)
     {
         snprintf(line, sizeof line, "Add \"%s\" to your samples?", notes.pack);
-        *working = 0;
-        draw_fill(0, 0, SCREEN_W, SCREEN_H, 0xff101010);
-        draw_text(FONT_TITLE, line, SCREEN_W / 2, 176, 740, 1, TEXT);
-        draw_text(FONT_BODY, "It gets a folder of its own in Samples. Nothing there is replaced.", SCREEN_W / 2, 212, 740, 1, DIM);
-        draw_box(170, 262, 220, 56, 8, 0xff1a1d22), draw_box(410, 262, 220, 56, 8, 0xffe6e8ec);
-        draw_text(FONT_NAME, "Not now", 280, 298, 200, 1, TEXT), draw_text(FONT_NAME, "Add", 520, 298, 200, 1, DARK);
-        draw_text(FONT_SMALL, "BACK: not now.  SELECT: add.", SCREEN_W / 2, 360, 740, 1, DIM);
-        screen_present();
-        for (answer = -1; answer < 0;)
-        {
-            InputEvent e[16] = {{IN_TURN, 0, 0, 0}};
-            const int n = next_input(e, 16);
-            for (int i = 0; i < n && answer < 0; i++)
-            {
-                const int on = e[i].y < 262 || e[i].y >= 318 ? -1 : e[i].x >= 170 && e[i].x < 390 ? 0 : e[i].x >= 410 && e[i].x < 630 ? 1 : -1;
-                if (e[i].kind == IN_PUSH || e[i].kind == IN_BACK)
-                    answer = e[i].kind == IN_PUSH;
-                else if (e[i].kind == IN_TOUCH_DOWN)
-                    down = on, finger = e[i];
-                else if (e[i].kind == IN_TOUCH_UP)
-                {
-                    if (down >= 0 && is_tap(&finger, &e[i], on == down))
-                        answer = down;
-                    down = -1;
-                }
-            }
-            if (leaving || n < 0)
-                return;
-            if (n == 0)
-                usleep(15000);
-        }
+        const int answer = ask(line, "It gets a folder of its own in Samples. Nothing there is replaced.", "Not now", "Add", "BACK: not now.  SELECT: add.");
+        if (answer < 0)
+            return;
         install_samples(stick, answer, draw_working, &notes);
         install_all(stick, 0, draw_working, &more); /* and the next pack */
         memcpy(notes.samples, more.samples, sizeof notes.samples), memcpy(notes.pack, more.pack, sizeof notes.pack);
         choose_message(stick, ended);
+    }
+}
+
+/* A Mac's stick with its hidden partition (table.c): asked once for each stick, and done only after a yes. */
+static void look_at_table(const char* stick)
+{
+    Path asked, folder;
+    int table = stick_table(stick, 0);
+    if (table == TABLE_OLD && join(asked, stick, TABLE_ASKED) == 0 && ! exists(asked))
+    {
+        const int answer = ask("This stick does not always start. Fix it?",
+                               "It was formatted the way Macs do it. All your files stay. Leave the stick in.",
+                               "Not now", "Fix it", "BACK: not now.  SELECT: fix it.");
+        if (answer < 0)
+            return;
+        if (answer)
+            table = stick_table(stick, 1);
+        if (table != TABLE_NEW && join(folder, stick, LAUNCHER_FOLDER) == 0 && make_folders(folder) == 0)
+            (void) replace_file(asked, "", 0);
+        if (answer && table != TABLE_NEW)
+            snprintf(notes.problem, sizeof notes.problem, "The stick could not be fixed, see " LAUNCHER_FOLDER "/log.txt");
+    }
+    if (table == TABLE_NEW)
+    {
+        is_one_now = 1; /* the unit goes on with both until the stick is pulled */
+        if (! *notes.news)
+            snprintf(notes.news, sizeof notes.news, "The stick is fixed, with all your files.");
     }
 }
 
@@ -747,6 +787,7 @@ static int menu(const char* stick, const char* out, const char* start)
     boot_log("%s", info);
     open_controls();
     look_at_stick(stick, 0);
+    look_at_table(stick);
     no_wait = ! stick_wait(stick, settings.wait);
     choose_message(stick, ended);
     ask_about_samples(stick, ended);
@@ -859,6 +900,8 @@ int main(int argc, char** argv)
         return *notes.problem != 0;
     }
     programs_find(stick);
+    if (! strcmp(command, "table")) /* for the tests: `table yes` */
+        return stick_table(stick, ! strcmp(id, "yes"));
     if (! strcmp(command, "wait"))
         return ! stick_wait(stick, settings.wait);
     if (! strcmp(command, "list"))

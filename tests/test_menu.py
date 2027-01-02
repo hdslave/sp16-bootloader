@@ -792,6 +792,27 @@ class Menu(Case):
         self.assertEqual(self.menu("ht520310r520330p")["BM_ID"], "alpha")
         self.assertTrue((self.stick / "PIONEER DJ SAMPLER/Samples/Voices/a.wav").exists())
 
+    def test_a_macs_stick_is_fixed_after_a_yes(self):
+        """A GUID Partition Map with a hidden partition (src/table.c): the menu asks once, and the countdown waits for the answer."""
+        from test_table import MUSIC, SECTORS, guid_table
+        self.add("Alpha")
+        picture, asked = self.folder / "drive.img", self.stick / "data/bootmenu/partition-table.asked"
+        begin, end = guid_table((MUSIC,))
+        for keys, fixed in (("bp", False), ("pp", True)):
+            with self.subTest(keys=keys):
+                with open(picture, "wb") as f:
+                    f.truncate(SECTORS * 512)
+                    f.write(begin)
+                    f.seek((SECTORS - 33) * 512)
+                    f.write(end)
+                asked.unlink(missing_ok=True)
+                env = {"BM_DISK": str(picture), "BM_START": str(MUSIC[1]), "BM_UNIT": "sp16"}
+                self.assertEqual(self.menu(keys, **env)["BM_ID"], "alpha")
+                with open(picture, "rb") as f:
+                    self.assertEqual(f.read(512)[450], 0x0c if fixed else 0xee)
+                self.assertEqual(asked.exists(), not fixed)
+                self.assertEqual(self.menu("p", **env)["BM_ID"], "alpha")  # not asked again
+
 
 class Version(unittest.TestCase):
     def test_the_program_says_which_source_it_is_from(self):
