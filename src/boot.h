@@ -146,7 +146,7 @@ int theme_has_news(void); /* one is there that theme_picture() did not have yet 
 
 /* ---- install/: the stick's `updates` folder ---- */
 #define LAUNCHER "driftos"
-#define LAUNCHER_VERSION 5 /* one more with every change to the launcher: an update never puts an older one in its place */
+#define LAUNCHER_VERSION 6 /* one more with every change to the launcher: an update never puts an older one in its place */
 typedef void (*Progress)(const char* what, int permille);
 typedef struct
 {

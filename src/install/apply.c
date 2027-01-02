@@ -267,12 +267,20 @@ static int run(const char* stick, const Step* s, int doubt)
 }
 
 /* ---- the plan ---- */
+/* Where a path of a plan is. Its sum shows damage, not who wrote it, so taking a step back asks this as well as doing it. */
+static int place_of_step(Path to, const char* stick, const char* path)
+{
+    return path && path_is_inside(path) ? join(to, stick, path) : -1;
+}
+
 /* Nothing of a move is on the drive yet, not even by half. A name that was made for it goes. */
 static int has_not_begun(const char* stick, const Step* s)
 {
     Path a, b, split;
     if (! s->to || ! strcmp(s->what, "delete"))
         return 1;
+    if (! path_is_inside(s->from) || ! path_is_inside(s->to))
+        return 1; /* run() does no such step */
     if (join(split, stick, SPLIT) != 0 || join(a, stick, s->from) != 0 || join(b, stick, s->to) != 0 || exists(split) || are_twins(a, b))
         return 0;
     if (! exists(b))
@@ -285,7 +293,7 @@ static int has_not_begun(const char* stick, const Step* s)
 static int undo(const char* stick, const Step* old, long marked)
 {
     Path from, to;
-    if (strcmp(old->what, "old") || join(from, stick, old->to) != 0 || join(to, stick, old->from) != 0 || ! exists(from) ||
+    if (strcmp(old->what, "old") || place_of_step(from, stick, old->to) != 0 || place_of_step(to, stick, old->from) != 0 || ! exists(from) ||
         (exists(to) && ! drop_nothing(to)))
         return 0;
     return (marked && mark(stick, marked, '-') != 0) || move_file(from, to) != 0 ? -1 : 1;
@@ -365,7 +373,7 @@ int plan_apply(const char* stick, int resumed, Notes* notes)
         for (line = text; (line = read_step(&step, line, copy)) != NULL;)
         {
             drop &= undo(stick, &step, 0) >= 0;
-            stays |= ! strcmp(step.what, "old") && join(one, stick, step.to) == 0 && exists(one);
+            stays |= ! strcmp(step.what, "old") && place_of_step(one, stick, step.to) == 0 && exists(one);
         }
         if (stays && keep_replaced(stick) != 0)
             drop = 0;
@@ -378,8 +386,13 @@ int plan_apply(const char* stick, int resumed, Notes* notes)
         snprintf(notes->problem, sizeof notes->problem, stick_was_full()
                                                             ? "An update is not finished: the stick is full. Make room on it on a computer."
                                                             : "An update is not finished. Leave the stick in and push HOME to try again.");
-    if (result == 0 || drop)
-        result |= join(one, stick, PLAN) | join(two, stick, PLAN_COPY) | remove_file(one) | remove_file(two);
+    if (result == 0 || drop) /* one after the other: C may take the parts of `a | b` in any order, and the paths come first */
+    {
+        if (join(one, stick, PLAN) != 0 || remove_file(one) != 0)
+            result = -1;
+        if (join(two, stick, PLAN_COPY) != 0 || remove_file(two) != 0)
+            result = -1;
+    }
     free(text);
     return result != 0 ? -1 : 0;
 }

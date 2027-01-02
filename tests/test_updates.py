@@ -1134,6 +1134,26 @@ class Updates(unittest.TestCase):
             self.assertEqual(self.good(), "DriftOS 0.0.9 is installed")
         self.mine()
 
+    def test_a_plan_never_leads_out_of_the_stick(self):
+        """Also not when its steps are taken back. The sum in the plan shows damage, not who wrote it."""
+        outside = self.stick.parent / "outside.txt"
+        out = "../outside.txt"
+        for steps in (f"old\tapps/driftos/taken.txt\t{out}\nnew\tdata/bootmenu/update/files/app\tapps/gone\n",  # the new one is lost: the undo moves it in
+                      f"old\t{out}\tapps/driftos/mine.txt\nnew\tdata/bootmenu/update/files/app\tapps/gone\n",   # or out
+                      f"new\t{out}\tapps/driftos/taken.txt\n", f"over\tapps/driftos/mine.txt\t{out}\n"):
+            for marks in ("-", "x"):  # the first step is still to do, or done
+                with self.subTest(steps=steps, marks=marks):
+                    self.only(MINE | {"autoexec.bin": b"this menu", "apps/driftos/driftos": program(), "apps/driftos/mine.txt": b"mine"})
+                    write(outside, "not on the stick")
+                    write(self.stick / "data/bootmenu/update/plan.txt",
+                          f"{steps}end\t{sha256(steps.encode()).hexdigest()}\n{marks}{'-' * (steps.count(chr(10)) - 1)}\n")
+                    self.run_it()
+                    self.assertEqual(outside.read_text(), "not on the stick")
+                    self.assertFalse(self.exists("apps/driftos/taken.txt"))
+                    self.assertEqual(self.content("apps/driftos/mine.txt"), b"mine")
+        outside.unlink()
+        self.mine()
+
     def test_a_plan_that_is_not_all_on_the_drive_never_began(self):
         new = driftos()
         for plan in ("", "say\tDriftOS is installed\nnew\tapps/x\tapps/driftos\n", "delete\tholiday.jpg\nend\n", "delete\tholiday.jpg\nend\t" + "0" * 64 + "\n"):

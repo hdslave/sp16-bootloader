@@ -8,6 +8,8 @@
 #include "boot.h"
 #include <zlib.h>
 
+#define MOST_SIDE 2048 /* an icon of 2048 x 2048 takes up to 48 MB for a moment. 4096 x 8192 took 400 of the unit's 1000 */
+
 static uint32_t be32(const uint8_t *p) { return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3]; }
 
 static int valid_format(int depth, int ctype)            /* the PNG standard's table, without the rest */
@@ -55,7 +57,7 @@ Picture *png_decode(const uint8_t *d, size_t n)
         } else if (!memcmp(type, "IEND", 4)) break;
         off += 12 + len;
     }
-    if (!w || !h || !idat || w > 4096 || h > 8192) { free(idat); return NULL; }
+    if (!w || !h || !idat || w > MOST_SIDE || h > MOST_SIDE) { free(idat); return NULL; }
     {
         int chans = ctype == 0 ? 1 : ctype == 2 ? 3 : ctype == 3 ? 1 : ctype == 4 ? 2 : 4;
         size_t bitspp = (size_t)chans * depth, stride = (w * bitspp + 7) / 8, bpp = (bitspp + 7) / 8;
